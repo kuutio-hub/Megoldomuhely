@@ -344,5 +344,12 @@ function navigate() {
   focusMain();
 }
 
+document.querySelector('.brand').addEventListener('click', event => {
+  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  window.history.replaceState(window.history.state, '', event.currentTarget.hash);
+  window.location.reload();
+});
+
 window.addEventListener('hashchange', navigate);
 navigate();
