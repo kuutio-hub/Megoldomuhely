@@ -96,16 +96,20 @@ function generate(selected, level, count) {
   }
 }
 
-function answerFields(item, index) {
+function answerFields(item) {
   const diagram = diagramMarkup(item);
+  const confirm = '<button type="button" class="button" data-action="answer">Ellenőrzés</button>';
   if (item.mode === 'input') {
-    return diagram + `<label class="answer-input"><span>Válasz</span><input type="text" name="part-${index}"
-      inputmode="text" autocomplete="off" spellcheck="false"></label>`;
+    return diagram + `<div class="answer-entry"><label class="answer-input"><span>Válasz</span><input type="text"
+      inputmode="text" autocomplete="off" spellcheck="false"></label>${confirm}</div>`;
   }
-  const type = item.mode === 'multi' ? 'checkbox' : 'radio';
-  return diagram + `<div class="answers ${type === 'checkbox' ? 'digits' : ''}">${item.options.map((option, i) =>
-    `<label class="answer"><input type="${type}" name="part-${index}" value="${i}"> ${escape(option.text)}</label>`)
-    .join('')}</div>`;
+  if (item.mode === 'multi') {
+    return `<div class="answers digits">${item.options.map((option, i) =>
+      `<label class="answer"><input type="checkbox" value="${i}"> ${escape(option.text)}</label>`)
+      .join('')}</div>` + confirm;
+  }
+  return diagram + `<div class="answers">${item.options.map((option, i) =>
+    `<button type="button" class="answer" data-option="${i}">${escape(option.text)}</button>`).join('')}</div>`;
 }
 
 function diagramMarkup(item) {
@@ -116,33 +120,30 @@ function diagramMarkup(item) {
 
 function showBlock() {
   const block = session.blocks[session.index];
-  const feedback = session.feedback;
+
   main.innerHTML = heading(route === 'visszagyakorlas' ? 'Visszagyakorlás' : 'Gyakorlás') +
     `<section class="panel question"><div class="question-top"><span>${levels[session.level - 1]}</span>
       <span>${session.index + 1}. blokk / ${session.blocks.length}</span></div>
       <progress aria-label="Feladatblokk" max="${session.blocks.length}" value="${session.index + 1}"></progress>
-      ${feedback ? `<p class="block-score" role="status" tabindex="-1">${feedback.filter(entry => entry.correct).length} / ${block.length} pont</p>` : ''}
-      <form id="block">
-        ${block.map((item, index) => {
-    const entry = feedback?.[index];
-    return `<fieldset class="part">
+      <p class="block-score" aria-live="polite" hidden></p>
+      <div id="block">
+        ${block.map((item, index) => `<fieldset class="part" data-part="${index}">
             <legend><span class="part-letter">${letter(index)}</span> ${escape(item.prompt)}</legend>
-            ${entry ? results(item, entry) : answerFields(item, index) +
-            `<details class="hint"><summary>Tipp</summary><p>${escape(item.hint)}</p></details>`}
-          </fieldset>`;
-  }).join('')}
+            <div class="part-controls">${answerFields(item)}
+              <details class="hint"><summary>Tipp</summary><p>${escape(item.hint)}</p></details>
+            </div>
+            <div class="part-feedback" aria-live="polite"></div>
+          </fieldset>`).join('')}
         <div class="actions">
-          ${feedback ? button(session.index + 1 < session.blocks.length ? 'Következő blokk' : 'Eredmény', 'next', true)
-          : '<button type="submit" class="button primary">Ellenőrzés</button>'}
+          <div class="next-block" hidden>${button(session.index + 1 < session.blocks.length ? 'Következő blokk' : 'Eredmény', 'next', true)}</div>
           ${button('Vissza a beállításokhoz', 'settings')}
         </div>
-      </form></section>`;
-  if (feedback) main.querySelector('.block-score').focus();
-  else focusMain();
+      </div></section>`;
+  focusMain();
 }
 
 function results(item, entry) {
-  const label = entry.correct ? 'Helyes' : entry.answers.length ? 'Hibás' : 'Kimaradt';
+  const label = entry.correct ? 'Helyes' : 'Hibás';
   const picked = item.mode === 'input' ? entry.answers[0] :
     entry.answers.map(value => item.options[Number(value)]?.text).filter(Boolean).join(' · ');
   const solutions = item.mode === 'exclude'
@@ -206,7 +207,7 @@ function start() {
       worksheet = {blocks: generate(selected, config.level, config.count), key: worksheet?.key ?? true};
       showWorksheet();
     } else {
-      session = {blocks: generate(selected, config.level, 4), index: 0, level: config.level, score: 0, feedback: null};
+      session = {blocks: generate(selected, config.level, 4), index: 0, level: config.level, score: 0, feedback: []};
       showBlock();
     }
   } catch (error) {
@@ -228,21 +229,64 @@ main.addEventListener('submit', event => {
     settings[route] = {level, count, selected: data.getAll('topic')};
     start();
   }
-  if (form.id === 'block' && !session.feedback) {
-    session.feedback = session.blocks[session.index].map((item, index) => {
-      const answers = data.getAll(`part-${index}`).map(value => value.trim()).filter(Boolean);
-      const correct = checkAnswer(item, answers);
-      if (correct) {
-        session.score++;
-        if (route === 'visszagyakorlas') history.mistakes[item.topic] = Math.max(0, history.mistakes[item.topic] - 1);
-      } else {
-        history.mistakes[item.topic]++;
-      }
-      return {answers, correct};
-    });
-    saveHistory();
-    showBlock();
+});
+
+function submitPart(fieldset, optionButton) {
+  if (!session || !fieldset) return;
+  const index = Number(fieldset.dataset.part);
+  if (session.feedback[index]) return;
+  const block = session.blocks[session.index];
+  const item = block[index];
+  const input = fieldset.querySelector('input[type="text"]');
+  const answers = optionButton ? [optionButton.dataset.option]
+    : input ? [input.value.trim()].filter(Boolean)
+      : [...fieldset.querySelectorAll('input:checked')].map(box => box.value);
+  const feedback = fieldset.querySelector('.part-feedback');
+  if (!answers.length) {
+    feedback.textContent = input ? 'Írd be a válaszodat!' : 'Jelölj meg legalább egy választ!';
+    (input ?? fieldset.querySelector('input')).focus();
+    return;
   }
+
+  const correct = checkAnswer(item, answers);
+  const entry = {answers, correct};
+  session.feedback[index] = entry;
+  if (correct) {
+    session.score++;
+    if (route === 'visszagyakorlas') history.mistakes[item.topic] = Math.max(0, history.mistakes[item.topic] - 1);
+  } else {
+    history.mistakes[item.topic]++;
+  }
+  saveHistory();
+
+  const controls = fieldset.querySelector('.part-controls');
+  if (optionButton) {
+    controls.querySelectorAll('[data-option]').forEach((option, i) => {
+      option.disabled = true;
+      if (item.options[i].correct) option.classList.add('right');
+      else if (option === optionButton) option.classList.add('wrong');
+    });
+    controls.querySelector('.hint').hidden = true;
+  } else {
+    controls.hidden = true;
+  }
+  feedback.innerHTML = results(item, entry);
+  feedback.tabIndex = -1;
+  feedback.focus({preventScroll: true});
+
+  if (session.feedback.filter(Boolean).length === block.length) {
+    const score = main.querySelector('.block-score');
+    score.textContent = `${session.feedback.filter(result => result.correct).length} / ${block.length} pont`;
+    score.hidden = false;
+    main.querySelector('.next-block').hidden = false;
+  }
+}
+
+main.addEventListener('keydown', event => {
+  const input = event.target;
+  if (event.key !== 'Enter' || event.isComposing || !input.matches('.part input[type="text"]')) return;
+  event.preventDefault();
+  submitPart(input.closest('.part'));
 });
 
 main.addEventListener('change', event => {
@@ -260,7 +304,12 @@ main.addEventListener('change', event => {
 });
 
 main.addEventListener('click', event => {
-  const action = event.target.closest('button[data-action]')?.dataset.action;
+  const pressed = event.target.closest('button');
+  const action = pressed?.dataset.action;
+  if (pressed?.dataset.option !== undefined || action === 'answer') {
+    submitPart(pressed.closest('.part'), action === 'answer' ? null : pressed);
+    return;
+  }
   if (action === 'settings') {
     session = null;
     worksheet = null;
@@ -269,9 +318,9 @@ main.addEventListener('click', event => {
   }
   if (action === 'regenerate') start();
   if (action === 'print') window.print();
-  if (action === 'next' && session?.feedback) {
+  if (action === 'next' && session?.feedback.filter(Boolean).length === session.blocks[session.index].length) {
     session.index++;
-    session.feedback = null;
+    session.feedback = [];
     if (session.index < session.blocks.length) showBlock();
     else showResult();
   }

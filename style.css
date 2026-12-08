@@ -127,3 +127,10 @@ summary { cursor: pointer; font-weight: 650; }
 }
 
 
+
+.answer-entry { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; margin-bottom: .65rem; }
+.answer-entry .answer-input { margin: 0; }
+.part-controls > .button { margin-bottom: .65rem; }
+.part-feedback:not(:empty) { margin-top: .65rem; }
+.part-feedback:focus { outline: none; }
+.answers button.answer:not(:disabled):hover { background: var(--tint); border-color: #68a5ab; }
