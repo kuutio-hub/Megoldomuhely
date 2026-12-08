@@ -120,25 +120,30 @@ function diagramMarkup(item) {
 
 function showBlock() {
   const block = session.blocks[session.index];
-
-  main.innerHTML = heading(route === 'visszagyakorlas' ? 'Visszagyakorlás' : 'Gyakorlás') +
+  const index = session.partIndex;
+  const item = block[index];
+  const position = session.blocks.slice(0, session.index).reduce((sum, group) => sum + group.length, 0) + index + 1;
+  const total = session.blocks.reduce((sum, group) => sum + group.length, 0);
+  const title = route === 'visszagyakorlas' ? 'Visszagyakorlás' : 'Gyakorlás';
+  const given = item.references?.map(reference =>
+    `${letter(reference)} = ${escape(block[reference].display)}`).join(' · ');
+  main.innerHTML = heading(title) +
     `<section class="panel question"><div class="question-top"><span>${levels[session.level - 1]}</span>
-      <span>${session.index + 1}. blokk / ${session.blocks.length}</span></div>
-      <progress aria-label="Feladatblokk" max="${session.blocks.length}" value="${session.index + 1}"></progress>
-      <p class="block-score" aria-live="polite" hidden></p>
-      <div id="block">
-        ${block.map((item, index) => `<fieldset class="part" data-part="${index}">
-            <legend><span class="part-letter">${letter(index)}</span> ${escape(item.prompt)}</legend>
-            <div class="part-controls">${answerFields(item)}
-              <details class="hint"><summary>Tipp</summary><p>${escape(item.hint)}</p></details>
-            </div>
-            <div class="part-feedback" aria-live="polite"></div>
-          </fieldset>`).join('')}
-        <div class="actions">
-          <div class="next-block" hidden>${button(session.index + 1 < session.blocks.length ? 'Következő blokk' : 'Eredmény', 'next', true)}</div>
-          ${button('Vissza a beállításokhoz', 'settings')}
+      <span>${position}. kérdés / ${total}</span></div>
+      <progress aria-label="Haladás" max="${total}" value="${position - 1}"></progress>
+      <fieldset class="part" data-part="${index}">
+        <legend><span class="part-letter">${letter(index)}</span> ${escape(item.prompt)}</legend>
+        ${given ? `<p class="given-values">${given}</p>` : ''}
+        <div class="part-controls">${answerFields(item)}
+          <details class="hint"><summary>Tipp</summary><p>${escape(item.hint)}</p></details>
         </div>
-      </div></section>`;
+        <div class="part-feedback" aria-live="polite"></div>
+      </fieldset>
+      <div class="actions">
+        <div class="next-block" hidden>${button(position < total ? 'Következő kérdés' : 'Eredmény', 'next', true)}</div>
+        ${button('Vissza a beállításokhoz', 'settings')}
+      </div>
+    </section>`;
   focusMain();
 }
 
@@ -208,7 +213,7 @@ function start() {
       showWorksheet();
     } else {
       const blockCount = route === 'visszagyakorlas' ? 6 : 10;
-      session = {blocks: generate(selected, config.level, blockCount), index: 0, level: config.level, score: 0, feedback: []};
+      session = {blocks: generate(selected, config.level, blockCount), index: 0, partIndex: 0, level: config.level, score: 0, answered: false};
       showBlock();
     }
   } catch (error) {
@@ -233,9 +238,8 @@ main.addEventListener('submit', event => {
 });
 
 function submitPart(fieldset, optionButton) {
-  if (!session || !fieldset) return;
+  if (!session || !fieldset || session.answered) return;
   const index = Number(fieldset.dataset.part);
-  if (session.feedback[index]) return;
   const block = session.blocks[session.index];
   const item = block[index];
   const input = fieldset.querySelector('input[type="text"]');
@@ -251,7 +255,7 @@ function submitPart(fieldset, optionButton) {
 
   const correct = checkAnswer(item, answers);
   const entry = {answers, correct};
-  session.feedback[index] = entry;
+  session.answered = true;
   if (correct) {
     session.score++;
     if (route === 'visszagyakorlas') history.mistakes[item.topic] = Math.max(0, history.mistakes[item.topic] - 1);
@@ -275,12 +279,8 @@ function submitPart(fieldset, optionButton) {
   feedback.tabIndex = -1;
   feedback.focus({preventScroll: true});
 
-  if (session.feedback.filter(Boolean).length === block.length) {
-    const score = main.querySelector('.block-score');
-    score.textContent = `${session.feedback.filter(result => result.correct).length} / ${block.length} pont`;
-    score.hidden = false;
-    main.querySelector('.next-block').hidden = false;
-  }
+  main.querySelector('progress').value++;
+  main.querySelector('.next-block').hidden = false;
 }
 
 main.addEventListener('keydown', event => {
@@ -319,9 +319,13 @@ main.addEventListener('click', event => {
   }
   if (action === 'regenerate') start();
   if (action === 'print') window.print();
-  if (action === 'next' && session?.feedback.filter(Boolean).length === session.blocks[session.index].length) {
-    session.index++;
-    session.feedback = [];
+  if (action === 'next' && session?.answered) {
+    session.partIndex++;
+    session.answered = false;
+    if (session.partIndex === session.blocks[session.index].length) {
+      session.index++;
+      session.partIndex = 0;
+    }
     if (session.index < session.blocks.length) showBlock();
     else showResult();
   }

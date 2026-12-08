@@ -366,6 +366,7 @@ function chain(parts, level, used) {
   if (used.has(key)) return null;
   used.add(key);
   return {topic: 'equations', mode: 'input', prompt, value, display,
+    references: [parts.indexOf(a), parts.indexOf(b)],
     hint: 'Írd a betűk helyére a kiszámított értékeket, majd kövesd a műveleti sorrendet.',
     solution: `${paren(a.display)} ${operator === 1 ? '+' : '−'} ${scale > 1 ? `${scale} · ` : ''}${paren(b.display)} = ${display}.`};
 }
