@@ -207,7 +207,8 @@ function start() {
       worksheet = {blocks: generate(selected, config.level, config.count), key: worksheet?.key ?? true};
       showWorksheet();
     } else {
-      session = {blocks: generate(selected, config.level, 4), index: 0, level: config.level, score: 0, feedback: []};
+      const blockCount = route === 'visszagyakorlas' ? 6 : 10;
+      session = {blocks: generate(selected, config.level, blockCount), index: 0, level: config.level, score: 0, feedback: []};
       showBlock();
     }
   } catch (error) {
